@@ -64,6 +64,16 @@ static inline __device__ int __reduce_add_sync(const int mask, int val)
 
 
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
+  #if defined(__HIP_PLATFORM_NVIDIA__)
+    // override definitions from hip/hip_runtime.h
+    #undef __all
+    #undef __any
+    #undef __ballot
+    #undef __shfl
+    #undef __shfl_down
+    #undef __shfl_up
+    #undef __shfl_xor
+  #endif
   #define __all(arg) __all_sync(~0, arg)
   #define __any(arg) __any_sync(~0, arg)
   #define __ballot(arg) __ballot_sync(~0, arg)
@@ -74,15 +84,10 @@ static inline __device__ int __reduce_add_sync(const int mask, int val)
 #endif
 
 
-// ROCm 7.x no longer predefines __AMDGCN_WAVEFRONT_SIZE; key the AMD shims on
-// __HIP_PLATFORM_AMD__ (defined in both host and device passes) instead.
 #if defined(__HIP_PLATFORM_AMD__)
   #include <limits>
-  // Recent ROCm provides __syncwarp natively (amd_warp_sync_functions.h, unless
-  // HIP_DISABLE_WARP_SYNC_BUILTINS); only shim it for older toolchains.
-  #if defined(HIP_DISABLE_WARP_SYNC_BUILTINS) || \
-      !__has_include(<hip/amd_detail/amd_warp_sync_functions.h>)
-  static inline __device__ void __syncwarp() {}
+  #if (HIP_VERSION_MAJOR < 7) || defined(HIP_DISABLE_WARP_SYNC_BUILTINS) || !__has_include(<hip/amd_detail/amd_warp_sync_functions.h>)
+    static inline __device__ void __syncwarp() {}
   #endif
   #define __trap() abort()
   #define atomicOr_block(...) atomicOr(__VA_ARGS__)

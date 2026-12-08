@@ -23,7 +23,7 @@ Figure 1: LC's process of chaining (a.k.a. pipelining) *n* data transformations 
 
 LC supports both exhaustive search for the best algorithm in the search space as well as a genetic-algorithm-based search for cases where the exhaustive search would take too long. In addition, the user can optionally supply a regular expression to reduce the size of the search space. LC is able to search for the best algorithm based solely on compression ratio or based on both compression ratio and throughput. In the latter case, it outputs the Pareto front, that is, a set of algorithms that represent different compression-ratio versus speed tradeoffs.
 
-LC can run on and generate algorithms for CPUs and GPUs. The algorithms are deterministic and fully compatible, meaning the user may compress a file on either the CPU or GPU and decompress the resulting file on either the CPU or GPU. The CPU code is written in C++ and parallelized using OpenMP. The GPU code is written in CUDA. A HIP version is also included. Once a suitable algorithm has been found, the user can employ LC's code generator to produce a standalone compressor and decompressor for that algorithm that does not require the framework.
+LC can run on and generate algorithms for CPUs and GPUs. The algorithms are deterministic and fully compatible, meaning the user may compress a file on either the CPU or GPU and decompress the resulting file on either the CPU or GPU. The CPU code is written in C++ and parallelized using OpenMP. The GPU code is written in CUDA. HIP is also supported via HIPIFY. Once a suitable algorithm has been found, the user can employ LC's code generator to produce a standalone compressor and decompressor for that algorithm that does not require the framework.
 
 LC includes an extensive library of components and preprocessors. Most of them support 1-, 2-, 4-, and 8-byte word sizes. Both libraries are user customizable and extensible, meaning users are able to add their own data transformations by following the API outlined in the tutorial. LC then includes the new transformations in its search for a good compression algorithm and can use them in the code generator.
 
@@ -62,21 +62,26 @@ For the GPU, use:
 
 You may have to adjust these commands and flags to your system and compiler. For instance, the *sm_70* should be changed to match your GPU's compute capability.
 
-For AMD GPUs, the same generated code can be compiled with ROCm. First convert it and the headers it includes from CUDA to HIP with hipify-perl, then compile the converted code with hipcc:
+The generate_Hybrid_LC-Framework.py script is only for testing and should not be used as it generates slow code.
+
+
+#### HIP Conversion
+
+LC can be converted to HIP via [HIPIFY](https://github.com/ROCm/HIPIFY) to support AMD (and NVIDIA) GPUs. To do so, `hipify-perl` must exist in the user's `$PATH`.
+
+First, generate the framework as usual:
 
     ./generate_Device_LC-Framework.py
-    hipify-perl -inplace lc.cu lc.h
-    for h in framework.h $(find include components preprocessors verifiers -name '*.h'); do hipify-perl -inplace "$h"; done
-    hipcc -O3 --offload-arch=<arch> -ffp-contract=off -DUSE_GPU -I. -std=c++17 -c -o lc.o lc.cu
-    hipcc --offload-arch=<arch> -o lc lc.o
 
-The architecture in *--offload-arch* should be changed to match your GPU, for which rocminfo prints the corresponding *gfx* name. The *-ffp-contract=off* flag plays the same role as nvcc's *-fmad=false* and keeps the lossy quantizers bit-for-bit consistent with the CPU version; the lossless components are integer-only and are unaffected by it.
+Then, hipify the framework with the provided script:
 
-Note that hipify-perl rewrites the files it is given in place, including the framework headers that are part of the source tree, which no longer compile with nvcc afterwards. It saves every file it changes under the same name with a *.prehip* extension first, and those backups are already excluded by the .gitignore. The conversion loop is long, and if it is cut short before it finishes then some of the headers are still in their CUDA form; that shows up when compiling as an undeclared identifier such as *cudaMalloc*, and running the loop again converts what is left.
+    ./hipify/hipify-framework.sh
 
-On Windows, hipcc compiles the host code with clang-cl, so the Microsoft Visual C++ tools have to be in the path, and hipify-perl, being a Perl script, has to be invoked through a Perl interpreter.
+Run the printed command to compile with `hipcc` according to the target GPU vendor.
 
-The generate_Hybrid_LC-Framework.py script is only for testing and should not be used as it generates slow code.
+To revert the code to the CUDA version, run:
+
+    ./hipify/dehipify.sh
 
 
 ### Usage Examples for Lossless Compression Algorithms
@@ -200,16 +205,6 @@ For the GPU, use:
 
 You may have to adjust these commands and flags to your system and compiler. For instance, the *sm_70* should be changed to match your GPU's compute capability.
 
-For AMD GPUs, convert the generated files and the headers they include with hipify-perl, as in the installation section above, and compile them with hipcc:
-
-    ./generate_standalone_GPU_compressor_decompressor.py "" "TUPL4_1 RRE_1 CLOG_1"
-    hipify-perl -inplace compressor-standalone.cu decompressor-standalone.cu
-    for h in framework.h $(find include components preprocessors verifiers -name '*.h'); do hipify-perl -inplace "$h"; done
-    hipcc -O3 --offload-arch=<arch> -ffp-contract=off -I. -std=c++17 -c -o compress.o compressor-standalone.cu
-    hipcc --offload-arch=<arch> -o compress compress.o
-    hipcc -O3 --offload-arch=<arch> -ffp-contract=off -I. -std=c++17 -c -o decompress.o decompressor-standalone.cu
-    hipcc --offload-arch=<arch> -o decompress decompress.o
-
 At this point, you can compress files with:
 
     ./compress input_file_name compressed_file_name [y]
@@ -219,6 +214,23 @@ and decompress them with:
     ./decompress compressed_file_name decompressed_file_name [y]
 
 Both commands accept an optional "y" parameter at the end. If it is specified, the compressor and decompressor will measure and print the throughput.
+
+
+#### HIP Conversion
+
+Standalone (de)compressors can also be converted to HIP. First, generate the code as usual:
+
+    ./generate_standalone_GPU_compressor_decompressor.py "" "TUPL4_1 RRE_1 CLOG_1"
+
+Then, hipify with the provided script:
+
+    ./hipify/hipify-standalone.sh
+
+Run the printed commands to compile with `hipcc` according to the target GPU vendor.
+
+To revert the code to the CUDA version, run:
+
+    ./hipify/dehipify.sh
 
 
 ---
